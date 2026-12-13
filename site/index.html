@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chi-research</title>
+<meta name="description" content="Go HTTP 라우터 go-chi/chi 구조 분석과 Rust, TypeScript(Bun·Node) 포팅 보고서">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;600&family=Noto+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0c1513);--ink:light-dark(#10201c,#e9efe9);--mute:light-dark(#4d5f5a,#9fb3ad);--line:light-dark(#d9e2de,#24342f);--g:#00463c;--gi:#e6f5c8}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans KR",system-ui,sans-serif}
+.band{padding:clamp(32px,6vw,72px) max(5vw,16px)}
+.wrap{max-width:1100px;margin:0 auto}
+header{background:var(--g);color:#fff}
+h1{font:700 clamp(34px,5vw,52px)/1.05 "Inter Tight","Noto Sans KR",sans-serif;margin:0 0 14px}
+header p{color:#d6e8e2;max-width:64ch;font-size:18px;margin:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 32px}
+a.card{display:block;color:inherit;text-decoration:none;padding:22px 0;border-top:1px solid var(--line)}
+a.card h2{font:700 24px/1.2 "Inter Tight","Noto Sans KR",sans-serif;margin:0 0 8px;color:light-dark(#00463c,#c8ec8a)}
+a.card:hover h2,a.card:focus-visible h2{text-decoration:underline}
+a.card:focus-visible{outline:3px solid #ff6f59;outline-offset:4px}
+a.card p{margin:0;color:var(--mute)}
+a.card b{display:block;margin-top:10px;font-weight:600;color:var(--ink)}
+footer{font-size:14px;color:var(--mute)}
+footer a{color:inherit}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>chi-research</h1>
+<p>Go HTTP 라우터 go-chi/chi를 리버스 엔지니어링한 연구입니다. 구조를 분석하고, 라우팅 핵심을 Rust와 TypeScript(Bun·Node)로 다시 짜서 같은 테스트와 벤치마크로 비교했습니다.</p>
+</div></header>
+<main class="band"><div class="wrap cards">
+<a class="card" href="chi-anatomy.html"><h2>chi 라우터 해부도</h2><p>요청의 일생, radix 트리, 미들웨어 체인, Mount, Go 개념 22가지와 CS 개념을 실제 코드와 함께 정리했습니다.</p><b>경로 매칭 시뮬레이터 포함</b></a>
+<a class="card" href="rust-port.html"><h2>chi를 Rust로 다시 짜기</h2><p>소유권과 async가 바꾼 설계, Go와 비교한 지연·할당·메모리, 장단점.</p><b>트리 조회 60 ns · 유휴 메모리 3.4 MB</b></a>
+<a class="card" href="typescript-port.html"><h2>chi를 TypeScript로 다시 짜기</h2><p>Bun과 Node에서 같은 코드로 도는 Fetch API 포트, ReDoS 측정, 장단점.</p><b>런타임 의존성 0 · 빌드 단계 0</b></a>
+</div></main>
+<footer class="band"><div class="wrap">소스와 Markdown 문서: <a href="https://github.com/jeongjoowithyou/chi-research">github.com/jeongjoowithyou/chi-research</a>. 원본 go-chi/chi(MIT)의 공식 결과물이 아닙니다.</div></footer>
+</body>
+</html>
