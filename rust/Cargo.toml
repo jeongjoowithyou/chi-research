@@ -1,0 +1,21 @@
+[package]
+name = "chi-rs"
+version = "0.1.0"
+edition = "2024"
+description = "A port of go-chi/chi's routing core to Rust, for study"
+license = "MIT"
+repository = "https://github.com/jeongjoowithyou/chi-research"
+publish = false
+
+[dependencies]
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1"] }
+regex = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+futures-util = "0.3"
+
+[dev-dependencies]
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "test-util"] }
