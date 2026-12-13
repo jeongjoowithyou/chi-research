@@ -1,0 +1,10 @@
+# Rust
+/rust/target/
+
+# Node / Bun
+/ts/node_modules/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
