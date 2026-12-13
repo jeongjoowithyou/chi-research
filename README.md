@@ -11,25 +11,27 @@ docs/
   01-chi-anatomy.md        chi 구조 분석: 요청 흐름, radix 트리, 미들웨어, Go 개념 22가지, Go 런타임, CS 개념
   02-rust-port.md          Rust 포팅 보고서: 설계 결정, 측정, 장단점
   03-typescript-port.md    TypeScript 포팅 보고서: 설계 결정, 측정, 장단점
-site/                      위 문서의 원본 HTML (경로 매칭 시뮬레이터, radix 삽입 데모 포함)
+site/                      위 문서의 원본 HTML과 GitHub Pages 첫 화면 (시뮬레이터, radix 삽입 데모 포함)
 rust/                      chi-rs: hyper 1.x 위의 Rust 포팅
 ts/                        chi-ts: Fetch API 위의 TypeScript 포팅 (Bun, Node 공용)
 ```
 
-`site/`의 HTML은 하나의 파일로 완결된 페이지라서 브라우저로 바로 열 수 있습니다. 글꼴만 Google Fonts에서 불러옵니다.
+`site/`는 GitHub Pages로 배포됩니다: **https://jeongjoowithyou.github.io/chi-research/** (`.github/workflows/pages.yml`이 `main`에 `site/` 변경이 푸시될 때마다 배포합니다). 각 HTML은 하나의 파일로 완결된 페이지라 로컬에서 바로 열어도 됩니다. 글꼴만 Google Fonts에서 불러옵니다.
+
+공개 전 독립 코드 리뷰에서 나온 문제(경로 디코딩 규칙, UTF-8 노드 분할, Node 어댑터의 Host 헤더 처리와 스트림 오류 등)는 테스트로 재현한 뒤 고쳤고, 내역은 각 포팅 보고서의 "코드 리뷰로 고친 것"에 있습니다.
 
 ## 핵심 결과
 
 | 항목 | Go chi | Rust (chi-rs) | Bun (chi-ts) | Node (chi-ts) |
 |---|---:|---:|---:|---:|
 | chi 트리 테스트 7개 | 원본 | 통과 | 통과 | 통과 |
-| 라우터 테스트 | 원본 | 15/15 | 14/14 | 14/14 |
-| 트리 조회 (`BenchmarkTreeGet`) | 48 ns | 56 ns | 334 ns | 254 ns |
-| `/` 요청 (`BenchmarkMux`) | 92 ns · 2 alloc | 130 ns · 6 alloc | 239 ns | 478 ns |
-| 서브라우터 2단계 경로 | 721 ns · 10 alloc | 494 ns · 18 alloc | 1,328 ns | 1,256 ns |
+| 라우터 테스트 | 원본 | 19/19 | 16/16 + 어댑터 2/2 | 16/16 + 어댑터 2/2 |
+| 트리 조회 (`BenchmarkTreeGet`) | 48 ns | 60 ns | 334 ns | 254 ns |
+| `/` 요청 (`BenchmarkMux`) | 92 ns · 2 alloc | 134 ns · 6 alloc | 239 ns | 478 ns |
+| 서브라우터 2단계 경로 | 721 ns · 10 alloc | 516 ns · 18 alloc | 1,328 ns | 1,256 ns |
 | hello 서버 유휴 메모리 | 9.0 MB | 3.4 MB | 38.9 MB | 87.9 MB |
 | `(a+)+` 라우트에 27자 경로 | 0.000 ms | 0.002 ms | 189 ms | 292 ms |
-| 소스 줄 수 (테스트 제외) | 약 1,850 (핵심 5파일) | 1,266 | 911 | 911 |
+| 소스 줄 수 (테스트 제외) | 약 1,850 (핵심 5파일) | 1,357 | 974 | 974 |
 
 - **Rust**: 메모리와 바이너리는 Go의 약 40%이고, 서빙 중 라우트 추가 같은 실수가 컴파일 오류가 됩니다. 다만 처음 직역한 코드는 모든 경로에서 Go보다 느렸고, 할당을 줄인 뒤에야 긴 경로에서 Go를 앞섰습니다. 짧은 경로는 여전히 Go가 빠릅니다.
 - **TypeScript**: Go 코드를 거의 줄 단위로 옮길 수 있고, 같은 파일이 Bun과 Node에서 수정 없이 돕니다. 대신 속도는 대체로 Go의 2~5배 느리고 메모리는 4~10배이며, 백트래킹 정규식 엔진 때문에 정규식 라우트가 ReDoS(정규식 서비스 거부)에 노출됩니다.
@@ -41,15 +43,15 @@ ts/                        chi-ts: Fetch API 위의 TypeScript 포팅 (Bun, Node
 ```sh
 # Rust (1.85 이상, edition 2024)
 cd rust
-cargo test                              # 트리 7 + 라우터 15
+cargo test                              # 트리 7 + 라우터 19
 cargo run --example hello               # :3333
 cargo run --release --example bench     # BenchmarkMux, BenchmarkTreeGet 대응
 cargo run --release --example redos     # 정규식 최악 입력 시간
 
 # TypeScript (Node 22.18 이상 또는 Bun 1.x, 빌드 단계 없음)
 cd ts
-node test/tree.test.ts && node test/router.test.ts
-bun test/tree.test.ts && bun test/router.test.ts
+npm test                                # Node: 트리 7 + 라우터 16 + 어댑터 2
+npm run test:bun                        # Bun: 같은 테스트 파일
 bun examples/hello.ts                   # 또는 node examples/hello.ts, :3333
 bun install && npx tsc --noEmit         # 타입 검사 (개발용 의존성 필요)
 ```

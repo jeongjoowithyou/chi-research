@@ -4,10 +4,10 @@
 
 ## chi의 라우팅 핵심은 Rust로 그대로 옮겨진다. 다만 직역한 코드는 Go보다 느렸다
 
-go-chi/chi의 radix 트리, 미들웨어 체인, Mount를 `http`·`hyper` 1.x 위의 Rust 1,266줄(테스트 제외)로 옮겼습니다. chi의 `tree_test.go` 표를 그대로 옮긴 7개 테스트와 라우터 테스트 15개가 모두 통과합니다. 메모리와 바이너리는 Go보다 작습니다. 반면 요청당 할당과 지연은 한 차례 최적화한 뒤에도 짧은 경로에서 Go보다 큽니다.
+go-chi/chi의 radix 트리, 미들웨어 체인, Mount를 `http`·`hyper` 1.x 위의 Rust 1,357줄(테스트 제외)로 옮겼습니다. chi의 `tree_test.go` 표를 그대로 옮긴 7개 테스트와 라우터 테스트 19개가 모두 통과합니다. 메모리와 바이너리는 Go보다 작습니다. 반면 요청당 할당과 지연은 한 차례 최적화한 뒤에도 짧은 경로에서 Go보다 큽니다.
 
-- **22/22** 테스트 통과 (트리 7 + 라우터 15)
-- **56 ns** 트리 조회, Go 48 ns
+- **26/26** 테스트 통과 (트리 7 + 라우터 19)
+- **60 ns** 트리 조회, Go 48 ns
 - **3.4 MB** hello 서버 유휴 메모리, Go 9.0 MB
 - **2.5 MB** strip한 바이너리, Go 6.4 MB
 - **6 vs 2** "/" 요청당 힙 할당, Rust 대 Go
@@ -129,6 +129,10 @@ pub fn timeout(limit: Duration) -> Middleware {
 }
 ```
 
+### 코드 리뷰로 고친 것
+
+공개 전 독립 리뷰에서 나온 차이를 테스트로 재현한 뒤 고쳤습니다. (1) chi는 디코딩된 `r.URL.Path`로 라우팅하고, 다시 인코딩했을 때 원문과 다를 때(`%2F` 등)만 `RawPath`를 씁니다. 처음 포트는 항상 인코딩된 경로를 써서 `/users/john%20doe`의 값이 `john%20doe`였습니다. 이제 Go와 같은 규칙으로 디코딩합니다. (2) 바이트 단위 공통 접두사가 UTF-8 문자 중간을 자르면(`/é`와 `/è`) 등록 시 panic했습니다. `label`을 첫 문자로 바꾸고 분할 지점을 문자 경계로 맞췄습니다. (3) 요청 메서드를 대소문자 구분 없이 받던 것을 chi처럼 구분하게 했습니다. (4) NotFound/MethodNotAllowed 상속을 Mount 지점에만 적용했습니다.
+
 ### Throttle: defer 대신 Drop
 
 Go 원본은 버퍼 채널에서 토큰을 받고 `defer`로 돌려줍니다. Rust에서는 `tokio::sync::Semaphore`의 permit이 스코프를 벗어날 때 `Drop`이 자동으로 반납합니다(RAII: 자원 수명을 값의 수명에 묶는 기법). 반납을 잊는 실수가 구조적으로 생기지 않습니다.
@@ -151,15 +155,15 @@ chi의 `BenchmarkMux`와 같은 라우트, 같은 경로입니다. Rust는 전�
 
 | 경로 | Go chi | Rust 직역 | Rust 개선 |
 |---|---:|---:|---:|
-| `/` | 92 ns · 2 alloc | 167 ns · 9 alloc | 130 ns · 6 alloc |
-| `/hi` | 99 ns · 2 alloc | 177 ns · 9 alloc | 147 ns · 6 alloc |
-| `/hi-post (405)` | 178 ns · 2 alloc | 177 ns · 7 alloc | 148 ns · 6 alloc |
-| `/sup/123/and/this` | 217 ns · 4 alloc | 371 ns · 21 alloc | 234 ns · 10 alloc |
-| `/sup/123/foo/this` | 254 ns · 4 alloc | 441 ns · 25 alloc | 256 ns · 11 alloc |
-| `/sharing/z/aBc` | 323 ns · 5 alloc | 517 ns · 28 alloc | 314 ns · 12 alloc |
-| `/sharing/z/aBc/twitter` | 445 ns · 7 alloc | 636 ns · 33 alloc | 366 ns · 14 alloc |
-| `/sharing/z/aBc/direct` | 660 ns · 9 alloc | 781 ns · 40 alloc | 443 ns · 16 alloc |
-| `/sharing/z/aBc/direct/download` | 721 ns · 10 alloc | 862 ns · 45 alloc | 494 ns · 18 alloc |
+| `/` | 92 ns · 2 alloc | 167 ns · 9 alloc | 134 ns · 6 alloc |
+| `/hi` | 99 ns · 2 alloc | 177 ns · 9 alloc | 145 ns · 6 alloc |
+| `/hi-post (405)` | 178 ns · 2 alloc | 177 ns · 7 alloc | 154 ns · 6 alloc |
+| `/sup/123/and/this` | 217 ns · 4 alloc | 371 ns · 21 alloc | 228 ns · 10 alloc |
+| `/sup/123/foo/this` | 254 ns · 4 alloc | 441 ns · 25 alloc | 259 ns · 11 alloc |
+| `/sharing/z/aBc` | 323 ns · 5 alloc | 517 ns · 28 alloc | 309 ns · 12 alloc |
+| `/sharing/z/aBc/twitter` | 445 ns · 7 alloc | 636 ns · 33 alloc | 382 ns · 14 alloc |
+| `/sharing/z/aBc/direct` | 660 ns · 9 alloc | 781 ns · 40 alloc | 467 ns · 16 alloc |
+| `/sharing/z/aBc/direct/download` | 721 ns · 10 alloc | 862 ns · 45 alloc | 516 ns · 18 alloc |
 
 
 ### 직역에서 고친 네 가지
@@ -178,7 +182,7 @@ chi의 `BenchmarkMux`와 같은 라우트, 같은 경로입니다. Rust는 전�
 
 Go chi는 `sync.Pool`로 Context를 재사용하고, 파라미터 값을 원본 경로의 부분 문자열로 둡니다. Go 문자열은 (포인터, 길이) 쌍이라 잘라내도 복사가 없기 때문입니다. Rust에서 같은 효과를 내려면 값을 `&str`로 빌려 요청의 수명에 묶거나 범위(`Range<usize>`)로 저장해야 하는데, 서브라우터가 경로를 바꾸는 구조와 맞물려 API가 복잡해집니다. 이 포트에서는 거기까지 하지 않았습니다.
 
-`BenchmarkTreeGet`(트리 조회만): **Go 48 ns · 0 alloc**, **Rust 56 ns · 2 alloc**. 2회는 파라미터 값 두 개의 `String`입니다.
+`BenchmarkTreeGet`(트리 조회만): **Go 48 ns · 0 alloc**, **Rust 60 ns · 2 alloc**. 2회는 파라미터 값 두 개의 `String`입니다.
 
 ### 운영 지표 (hello 서버 하나, 같은 기계)
 
@@ -201,7 +205,7 @@ Go chi는 `sync.Pool`로 Context를 재사용하고, 파라미터 값을 원본 
 - **런타임 규칙의 컴파일 타임화.** 서빙 중 라우트 추가, 자기 Mount, 스레드 간 공유 안전성(`Mux: Send + Sync`)을 컴파일러가 검사합니다. Go의 `var _ Router = &Mux{}`보다 넓은 범위입니다.
 - **진짜 취소.** Timeout이 기한을 넘긴 핸들러의 실행을 실제로 중단합니다. Go에서는 핸들러가 협조해야만 멈춥니다.
 - **결정적 순서.** 엔드포인트를 `BTreeMap`에, 허용 메서드를 비트 집합에 두어 `Allow` 헤더 순서가 항상 같습니다. Go 맵의 무작위 순회 때문에 생긴 RouteHeaders 버그(#1264) 같은 종류가 생기기 어렵습니다.
-- **긴 경로의 처리량.** 할당을 줄인 뒤 서브라우터 두 단계를 거치는 경로에서는 Go보다 빨랐습니다(494 ns 대 721 ns).
+- **긴 경로의 처리량.** 할당을 줄인 뒤 서브라우터 두 단계를 거치는 경로에서는 Go보다 빨랐습니다(516 ns 대 721 ns).
 
 ### 잃는 것과 비용
 
@@ -221,7 +225,7 @@ Go chi는 `sync.Pool`로 Context를 재사용하고, 파라미터 값을 원본 
 ## 실행
 
 ```sh
-cargo test                                  # 트리 7 + 라우터 15
+cargo test                                  # 트리 7 + 라우터 19
 cargo run --example hello                   # :3333, 그다음 curl localhost:3333/articles/42
 cargo run --release --example bench         # BenchmarkMux, BenchmarkTreeGet 대응
 cargo run --release --example redos         # (a+)+ 경로에 대한 정규식 시간

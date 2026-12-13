@@ -2,11 +2,11 @@
 
 > 원문은 [`site/typescript-port.html`](../site/typescript-port.html)입니다. 벤치마크 막대 그래프와 파일별 소스 보기는 그 페이지에 있습니다.
 
-## chi는 TypeScript 911줄로 옮겨져 Bun과 Node에서 같은 코드로 돈다. 대가는 속도와 메모리다
+## chi는 TypeScript 974줄로 옮겨져 Bun과 Node에서 같은 코드로 돈다. 대가는 속도와 메모리다
 
-go-chi/chi의 radix 트리, 미들웨어 체인, Mount를 웹 표준 `Request`/`Response`(Fetch API) 위의 TypeScript로 옮겼습니다. 런타임 의존성은 없고 빌드 단계도 없습니다. chi의 `tree_test.go` 표 7개와 라우터 테스트 14개가 Node 25와 Bun 1.3 양쪽에서 수정 없이 통과합니다. 반면 트리 조회는 Go보다 5~7배 느리고, 유휴 메모리는 4~10배이며, 정규식 라우트는 ReDoS에 노출됩니다.
+go-chi/chi의 radix 트리, 미들웨어 체인, Mount를 웹 표준 `Request`/`Response`(Fetch API) 위의 TypeScript로 옮겼습니다. 런타임 의존성은 없고 빌드 단계도 없습니다. chi의 `tree_test.go` 표 7개와 라우터 테스트 16개, Node 어댑터 테스트 2개가 Node 25와 Bun 1.3 양쪽에서 수정 없이 통과합니다. 반면 트리 조회는 Go보다 5~7배 느리고, 유휴 메모리는 4~10배이며, 정규식 라우트는 ReDoS에 노출됩니다.
 
-- **21/21** 테스트 통과, Node와 Bun 각각
+- **25/25** 테스트 통과, Node와 Bun 각각
 - **0** 런타임 의존성 (개발용 타입만)
 - **254 / 334 ns** 트리 조회 Node / Bun, Go 48 ns
 - **88 / 39 MB** 유휴 메모리 Node / Bun, Go 9.0 MB
@@ -122,6 +122,10 @@ return await Promise.race([Promise.resolve(next(req)), expired]);
 // The losing promise keeps running: JS cannot stop an async function.
 ```
 
+### 코드 리뷰로 고친 것
+
+공개 전 독립 리뷰에서 나온 문제를 테스트로 재현한 뒤 고쳤습니다. (1) Node 어댑터가 URL의 origin을 `Host` 헤더로 만들어, `Host: x/admin`으로 `GET /public`을 보내면 `/admin/*` 라우트가 응답했습니다. 이제 origin은 서버 설정값으로 고정합니다. (2) 응답 본문 스트림이 오류를 내면 처리되지 않은 `'error'` 이벤트로 프로세스가 종료됐습니다. 본문을 직접 읽어 오류를 잡도록 바꿨습니다. (3) chi처럼 디코딩된 경로로 라우팅하도록 바꿔 `/café` 같은 비ASCII 라우트와 `%20`이 든 파라미터가 Go와 같게 동작합니다. (4) 중첩된 `with()`를 거쳐 Mount한 서브라우터에도 NotFound가 전파됩니다.
+
 ### 빌드 단계 없음
 
 Node 22.18+는 TypeScript의 타입 표기를 실행 시 지우고(type stripping) 바로 실행하며, Bun은 처음부터 TS를 직접 실행합니다. 그래서 `enum`, 생성자 매개변수 속성처럼 지우기만으로는 JavaScript가 되지 않는 문법은 쓰지 않았고, `tsconfig.json`의 `erasableSyntaxOnly`가 이를 검사합니다. 타입 검사는 `tsc --noEmit`으로 따로 돌립니다.
@@ -182,7 +186,7 @@ RSS: 프로세스가 실제로 점유한 물리 메모리. "첫 응답까지"는
 
 - **가장 직접적인 번역.** 객체 참조가 Go 포인터처럼 동작해 `tree.go`, `mux.go`의 구조를 거의 그대로 옮길 수 있었습니다. chi 테스트 표를 그대로 옮겼을 때 처음부터 모두 통과했습니다. 원본을 공부하며 대조하기에 가장 좋은 형태입니다.
 - **하나의 코드, 여러 런타임.** Fetch API만 쓰므로 Node와 Bun에서 같은 파일이 돕니다. 같은 API를 쓰는 다른 런타임(Deno, Cloudflare Workers 등)으로도 옮기기 쉬운 구조지만, 이 포트는 Node와 Bun에서만 검증했습니다.
-- **의존성과 빌드가 없음.** 런타임 의존성 0개, 컴파일 단계 0개입니다. 소스 911줄이 곧 배포물입니다.
+- **의존성과 빌드가 없음.** 런타임 의존성 0개, 컴파일 단계 0개입니다. 소스 974줄이 곧 배포물입니다.
 - **응답 값 모델의 단순함.** Go의 `WrapResponseWriter`(래퍼 6종)가 하던 일을 `res.status` 한 줄이 대신합니다.
 - **데이터 레이스가 없음.** 단일 스레드이므로 Throttle 카운터 같은 공유 상태에 락이나 atomic이 필요 없습니다.
 - **결정적 순서.** `Map`은 삽입 순서로 순회하고 `Array.prototype.sort`는 안정 정렬로 명세되어 있어, 순서 의존 버그가 생기기 어렵습니다.
@@ -204,9 +208,9 @@ RSS: 프로세스가 실제로 점유한 물리 메모리. "첫 응답까지"는
 
 ## 실행
 
-```sh
-node test/tree.test.ts && node test/router.test.ts    # Node
-bun test/tree.test.ts && bun test/router.test.ts      # Bun (같은 파일)
+```ts
+npm test                   # Node: 트리 7 + 라우터 16 + 어댑터 2
+npm run test:bun           # Bun: 같은 파일
 bun examples/hello.ts      # 또는 node examples/hello.ts, :3333
 node examples/bench.ts     # 또는 bun examples/bench.ts
 npx tsc --noEmit           # 타입 검사 (typescript, @types/node, @types/bun 필요)
