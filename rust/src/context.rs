@@ -37,6 +37,8 @@ pub struct RouteContext {
     /// header comes out in a fixed order.
     pub(crate) methods_allowed: Method,
     pub(crate) method_not_allowed: bool,
+    /// Whether the last match was a `mount` point (a node with a STUB endpoint).
+    pub(crate) matched_mount: bool,
     /// Handlers a parent router hands down, so a sub-router without its own
     /// NotFound/MethodNotAllowed uses the parent's (chi copies them at Mount).
     pub(crate) inherited_not_found: Option<Handler>,

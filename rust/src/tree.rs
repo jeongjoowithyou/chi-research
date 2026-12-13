@@ -41,6 +41,13 @@ impl Method {
         (Method::TRACE, "TRACE"),
     ];
 
+    /// Exact, case-sensitive lookup for a request's method. chi's
+    /// `methodMap[r.Method]` is case-sensitive too, so "get" gets a 405.
+    pub fn from_request(name: &str) -> Option<Method> {
+        Self::NAMED.iter().find(|(_, n)| *n == name).map(|(m, _)| *m)
+    }
+
+    /// Case-insensitive lookup for registration, like chi's `strings.ToUpper`.
     pub fn from_name(name: &str) -> Option<Method> {
         Self::NAMED
             .iter()
@@ -84,7 +91,9 @@ pub(crate) struct Endpoint {
 
 pub(crate) struct Node {
     pub typ: NodeTyp,
-    pub label: u8,
+    /// First character of the prefix. chi uses the first *byte*; a char keeps
+    /// every split on a UTF-8 boundary, which a Rust `String` requires.
+    pub label: char,
     pub tail: u8,
     pub prefix: String,
     pub rex: Option<Regex>,
@@ -96,10 +105,10 @@ pub(crate) struct Node {
 
 impl Node {
     pub fn root() -> Node {
-        Node::new(NodeTyp::Static, 0, 0, String::new())
+        Node::new(NodeTyp::Static, '\0', 0, String::new())
     }
 
-    fn new(typ: NodeTyp, label: u8, tail: u8, prefix: String) -> Node {
+    fn new(typ: NodeTyp, label: char, tail: u8, prefix: String) -> Node {
         Node {
             typ,
             label,
@@ -112,7 +121,7 @@ impl Node {
     }
 
     fn new_static(prefix: &str) -> Node {
-        Node::new(NodeTyp::Static, prefix.as_bytes()[0], 0, prefix.to_string())
+        Node::new(NodeTyp::Static, first_char(prefix), 0, prefix.to_string())
     }
 
     pub fn is_leaf(&self) -> bool {
@@ -131,8 +140,8 @@ impl Node {
         if search.is_empty() {
             return self;
         }
-        let label = search.as_bytes()[0];
-        let seg = if label == b'{' || label == b'*' {
+        let label = first_char(search);
+        let seg = if label == '{' || label == '*' {
             pat_next_segment(search)
         } else {
             Segment::static_all(search)
@@ -162,7 +171,7 @@ impl Node {
         let mid = Node::new_static(&search[..common]);
         let mut old = std::mem::replace(&mut self.children[group][i], mid);
         old.prefix = old.prefix[common..].to_string();
-        old.label = old.prefix.as_bytes()[0];
+        old.label = first_char(&old.prefix);
         let mid = &mut self.children[group][i];
         mid.children[NodeTyp::Static as usize].push(old);
 
@@ -185,7 +194,7 @@ impl Node {
             n.add_child(Node::chain(&search[seg.start..]));
             return n;
         }
-        let mut n = Node::new(seg.typ, search.as_bytes()[0], seg.tail, String::new());
+        let mut n = Node::new(seg.typ, first_char(search), seg.tail, String::new());
         if seg.typ == NodeTyp::Regexp {
             n.rex = Some(Regex::new(&seg.rexpat).unwrap_or_else(|_| {
                 panic!("chi: invalid regexp pattern '{}' in route param", seg.rexpat)
@@ -253,6 +262,7 @@ impl Node {
     pub fn find_route(&self, rctx: &mut RouteContext, method: Method, path: &str) -> Option<Handler> {
         let start = rctx.url_params.values.len();
         rctx.params_start = start;
+        rctx.matched_mount = false;
 
         let Some(node) = self.find(rctx, method, path) else {
             rctx.url_params.keys.truncate(start);
@@ -260,6 +270,7 @@ impl Node {
             return None;
         };
         let ep = node.endpoints.get(&method)?;
+        rctx.matched_mount = node.endpoints.contains_key(&Method::STUB);
         if !ep.pattern.is_empty() {
             rctx.route_patterns.push(ep.pattern.clone());
         }
@@ -272,7 +283,7 @@ impl Node {
             if nds.is_empty() {
                 continue;
             }
-            let label = search.as_bytes().first().copied().unwrap_or(0);
+            let label = first_char(search);
             let mut xsearch = search;
             let xn: &Node;
 
@@ -365,9 +376,10 @@ impl Node {
 
     /// tree.go `findPattern`: is this exact pattern already routed?
     pub fn find_pattern(&self, pattern: &str) -> bool {
-        let Some(&first) = pattern.as_bytes().first() else {
+        if pattern.is_empty() {
             return false;
-        };
+        }
+        let first = first_char(pattern);
         for nds in &self.children {
             if nds.is_empty() {
                 continue;
@@ -430,8 +442,8 @@ impl Node {
     }
 }
 
-/// Binary search by first byte (children are kept sorted by label).
-fn find_edge(nds: &[Node], label: u8) -> Option<&Node> {
+/// Binary search by first character (children are kept sorted by label).
+fn find_edge(nds: &[Node], label: char) -> Option<&Node> {
     nds.binary_search_by_key(&label, |n| n.label).ok().map(|i| &nds[i])
 }
 
@@ -445,8 +457,19 @@ fn sort_nodes(nds: &mut [Node]) {
     }
 }
 
+fn first_char(s: &str) -> char {
+    s.chars().next().unwrap_or('\0')
+}
+
+/// Length in bytes of the common prefix, backed off to a char boundary so
+/// that both halves of a split stay valid UTF-8 ("/é" and "/è" share the
+/// byte 0xC3 but no character).
 fn longest_prefix(a: &str, b: &str) -> usize {
-    a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count()
+    let mut i = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+    while !a.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
 }
 
 pub(crate) struct Segment {

@@ -240,3 +240,47 @@ fn mux_is_send_sync_clone() {
     fn assert_traits<T: Send + Sync + Clone + 'static>() {}
     assert_traits::<Mux>(); // the compile-time analogue of `var _ Router = &Mux{}`
 }
+
+// ---- regressions from code review -----------------------------------------
+
+#[tokio::test]
+async fn non_ascii_routes_sharing_a_lead_byte() {
+    // "é" is C3 A9 and "è" is C3 A8: a byte-level split would cut a char.
+    let mut r = Router::new();
+    r.get("/é", |_| async { text(200, "e-acute") });
+    r.get("/è", |_| async { text(200, "e-grave") });
+    let m = r.build();
+    assert_eq!(call(&m, "GET", "/%C3%A9").await.1, "e-acute");
+    assert_eq!(call(&m, "GET", "/%C3%A8").await.1, "e-grave");
+}
+
+#[tokio::test]
+async fn path_is_decoded_like_go_url_path() {
+    let mut r = Router::new();
+    r.get("/users/{name}", param_echo("name"));
+    r.get("/files/{f}", param_echo("f"));
+    r.get("/café", |_| async { text(200, "cafe") });
+    let m = r.build();
+    assert_eq!(call(&m, "GET", "/users/john%20doe").await.1, "name=john doe");
+    assert_eq!(call(&m, "GET", "/caf%C3%A9").await.1, "cafe");
+    // "%2F" makes Go keep RawPath, so the slash does not split the segment.
+    assert_eq!(call(&m, "GET", "/files/a%2Fb").await.1, "f=a%2Fb");
+}
+
+#[tokio::test]
+async fn request_method_is_case_sensitive() {
+    let mut r = Router::new();
+    r.get("/", |_| async { text(200, "") });
+    assert_eq!(call(&r.build(), "get", "/").await.0, 405);
+}
+
+#[tokio::test]
+async fn not_found_is_inherited_only_through_mount() {
+    let mut r = Router::new();
+    r.not_found(|_| async { text(404, "custom") });
+    r.handle("/raw/*", Router::new().build());
+    r.mount("/mounted", Router::new().build());
+    let m = r.build();
+    assert_eq!(call(&m, "GET", "/raw/x").await.1, "404 page not found\n");
+    assert_eq!(call(&m, "GET", "/mounted/x").await.1, "custom");
+}

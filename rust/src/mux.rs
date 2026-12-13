@@ -11,7 +11,7 @@ use crate::{
     text,
     tree::{Method, Node},
 };
-use std::{future::Future, sync::Arc, sync::LazyLock};
+use std::{borrow::Cow, future::Future, sync::Arc, sync::LazyLock};
 
 /// Route registration shared by [`Router`] and [`Scope`] (chi's `Router`
 /// interface without the serving half).
@@ -286,7 +286,7 @@ impl IntoHandler for Mux {
 async fn route_http(core: Arc<Core>, req: Request) -> Response {
     // Split the request so the URI and the extensions can be borrowed at once.
     let (mut parts, body) = req.into_parts();
-    let method = Method::from_name(parts.method.as_str());
+    let method = Method::from_request(parts.method.as_str());
     let rctx = parts
         .extensions
         .get_mut::<RouteContext>()
@@ -296,20 +296,20 @@ async fn route_http(core: Arc<Core>, req: Request) -> Response {
     // of the context for the lookup and put back afterwards; the URI path is
     // a disjoint field of `parts`, so it can be borrowed next to `rctx`.
     let owned = rctx.route_path.take();
+    let uri_path: Cow<str>;
     let path: &str = match owned.as_deref() {
         Some(p) if !p.is_empty() => p,
-        // http::Uri::path() is the raw, still percent-encoded path, so an
-        // encoded "%2F" never splits a segment (chi prefers URL.RawPath).
-        _ => match parts.uri.path() {
-            "" => "/",
-            p => p,
-        },
+        _ => {
+            uri_path = go_route_path(parts.uri.path());
+            if uri_path.is_empty() { "/" } else { &uri_path }
+        }
     };
 
     let target = match method {
         None => core.method_not_allowed_handler(rctx),
         Some(m) => match core.tree.find_route(rctx, m, path) {
-            Some(h) => {
+            Some(h) if rctx.matched_mount => {
+                // Hand our handlers to a mounted sub-router, as chi's Mount does.
                 if let Some(nf) = &core.not_found {
                     rctx.inherited_not_found = Some(nf.clone());
                 }
@@ -318,12 +318,58 @@ async fn route_http(core: Arc<Core>, req: Request) -> Response {
                 }
                 h
             }
+            Some(h) => h,
             None if rctx.method_not_allowed => core.method_not_allowed_handler(rctx),
             None => core.not_found_handler(rctx),
         },
     };
     rctx.route_path = owned;
     target.call(Request::from_parts(parts, body)).await
+}
+
+/// The path chi routes on. Go's `r.URL.Path` is the *decoded* path, and
+/// `r.URL.RawPath` is kept (and preferred by chi) only when re-encoding the
+/// decoded path would not reproduce the original, as with "%2F". The `http`
+/// crate only has the raw form, so decode here and fall back exactly when Go
+/// would. Invalid escapes or non-UTF-8 bytes also fall back to the raw form.
+pub(crate) fn go_route_path(raw: &str) -> Cow<'_, str> {
+    if !raw.contains('%') {
+        return Cow::Borrowed(raw);
+    }
+    let Some(decoded) = percent_decode(raw) else {
+        return Cow::Borrowed(raw);
+    };
+    if escape_path(&decoded) == raw { Cow::Owned(decoded) } else { Cow::Borrowed(raw) }
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = std::str::from_utf8(b.get(i + 1..i + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Go's `url.PathEscape`-style escaping for a whole path (`encodePath` mode).
+fn escape_path(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'$' | b'&' | b'+' | b',' | b'/' | b':' | b';' | b'=' | b'@' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 static DEFAULT_NOT_FOUND: LazyLock<Handler> =
