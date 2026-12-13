@@ -150,4 +150,25 @@ test("requestID and withValue", async () => {
   eq((await call(r, "GET", "/")).body, "acme true");
 });
 
+// ---- regressions from code review -----------------------------------------
+
+test("path is decoded like Go's r.URL.Path", async () => {
+  const r = newRouter();
+  r.get("/users/{name}", echo("name"));
+  r.get("/files/{f}", echo("f"));
+  r.get("/café", () => new Response("cafe"));
+  eq((await call(r, "GET", "/users/john%20doe")).body, "name=john doe");
+  eq((await call(r, "GET", "/café")).body, "cafe"); // Request.url encodes it as /caf%C3%A9
+  eq((await call(r, "GET", "/files/a%2Fb")).body, "f=a%2Fb"); // Go keeps RawPath for %2F
+});
+
+test("notFound reaches sub-routers mounted through nested inline muxes", async () => {
+  const r = newRouter();
+  const sub = newRouter();
+  sub.get("/", () => new Response("sub"));
+  r.with().with().mount("/s", sub);
+  r.notFound(() => new Response("custom", { status: 404 }));
+  eq((await call(r, "GET", "/s/nope")).body, "custom");
+});
+
 if (import.meta.main ?? process.argv[1]?.endsWith("router.test.ts")) await run();

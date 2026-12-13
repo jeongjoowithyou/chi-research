@@ -16,7 +16,6 @@ export class Mux {
   private inline: boolean;
   private notFoundHandler: Handler | null;
   private methodNotAllowedHandler: Handler | null;
-  private subrouters: Mux[] = [];
 
   constructor(opts: Partial<{
     tree: Node; middlewares: Middleware[]; parent: Mux; inline: boolean;
@@ -78,7 +77,7 @@ export class Mux {
       hFn = chain(this.middlewares, h);
     }
     m.notFoundHandler = hFn;
-    for (const sub of m.subrouters) if (sub.notFoundHandler === null) sub.notFound(hFn);
+    for (const sub of m.subMuxes()) if (sub.notFoundHandler === null) sub.notFound(hFn);
   }
 
   methodNotAllowed(h: Handler): void {
@@ -89,7 +88,7 @@ export class Mux {
       hFn = chain(this.middlewares, h);
     }
     m.methodNotAllowedHandler = hFn;
-    for (const sub of m.subrouters) if (sub.methodNotAllowedHandler === null) sub.methodNotAllowed(hFn);
+    for (const sub of m.subMuxes()) if (sub.methodNotAllowedHandler === null) sub.methodNotAllowed(hFn);
   }
 
   with(...middlewares: Middleware[]): Mux {
@@ -124,7 +123,6 @@ export class Mux {
       if (handler.methodNotAllowedHandler === null && this.methodNotAllowedHandler !== null) {
         handler.methodNotAllowed(this.methodNotAllowedHandler);
       }
-      (this.parent ?? this).subrouters.push(handler);
     }
     const target: Handler = handler instanceof Mux ? handler.fetch : handler;
 
@@ -144,6 +142,15 @@ export class Mux {
     }
     const node = this.handle_(mALL | (handler instanceof Mux ? mSTUB : 0), p + "*", mountHandler);
     if (handler instanceof Mux) node.subroutes = handler;
+  }
+
+  /**
+   * Mounted sub-routers, found by walking the shared tree (chi's
+   * updateSubRoutes), so muxes mounted through nested with()/group()
+   * scopes are reached too.
+   */
+  private *subMuxes(): Generator<Mux> {
+    for (const n of this.tree.walk()) if (n.subroutes instanceof Mux) yield n.subroutes;
   }
 
   /** Debug listing of every routed pattern. */
@@ -169,7 +176,7 @@ export class Mux {
   private routeHTTP = (req: Request): Response | Promise<Response> => {
     const rctx = routeContext(req)!;
     let routePath = rctx.routePath;
-    if (routePath === "") routePath = pathOf(req.url);
+    if (routePath === "") routePath = goRoutePath(pathOf(req.url));
 
     if (rctx.routeMethod === "") rctx.routeMethod = req.method;
     const method = methodMap.get(rctx.routeMethod);
@@ -212,6 +219,36 @@ function nextRoutePath(rctx: RouteContext): string {
     return "/" + rctx.routeParams.values[nx];
   }
   return "/";
+}
+
+/**
+ * The path chi routes on. Go's r.URL.Path is the *decoded* path, and
+ * r.URL.RawPath is kept (and preferred by chi) only when re-encoding the
+ * decoded path would not give back the original, as with "%2F". Request.url
+ * is always percent-encoded, so decode here and fall back exactly when Go
+ * would. Malformed escapes and invalid UTF-8 also fall back to the raw form.
+ */
+export function goRoutePath(raw: string): string {
+  if (!raw.includes("%")) return raw;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+  return escapePath(decoded) === raw ? decoded : raw;
+}
+
+const utf8 = new TextEncoder();
+const keep = /[A-Za-z0-9\-_.~$&+,/:;=@]/;
+/** Go's url escaping in encodePath mode, upper-case hex. */
+function escapePath(s: string): string {
+  let out = "";
+  for (const b of utf8.encode(s)) {
+    const c = String.fromCharCode(b);
+    out += b < 0x80 && keep.test(c) ? c : "%" + b.toString(16).toUpperCase().padStart(2, "0");
+  }
+  return out;
 }
 
 /**

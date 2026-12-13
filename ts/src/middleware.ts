@@ -88,7 +88,7 @@ export function throttleBacklog(limit: number, backlog: number, waitMs: number):
         const t = setTimeout(() => {
           waiters.splice(waiters.indexOf(wake), 1);
           resolve(false);
-        }, waitMs);
+        }, Math.min(waitMs, 2_147_483_647)); // setTimeout caps at 2^31-1 ms
         waiters.push(wake);
       });
       queued--;
