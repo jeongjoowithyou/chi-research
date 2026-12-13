@@ -1,0 +1,20 @@
+{
+  "name": "chi-ts",
+  "version": "0.1.0",
+  "description": "A port of go-chi/chi's routing core to TypeScript for Bun and Node, for study",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "repository": "github:jeongjoowithyou/chi-research",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node test/tree.test.ts && node test/router.test.ts",
+    "test:bun": "bun test/tree.test.ts && bun test/router.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}
