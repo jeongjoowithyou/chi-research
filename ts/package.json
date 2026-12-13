@@ -8,8 +8,8 @@
   "repository": "github:jeongjoowithyou/chi-research",
   "exports": "./src/index.ts",
   "scripts": {
-    "test": "node test/tree.test.ts && node test/router.test.ts",
-    "test:bun": "bun test/tree.test.ts && bun test/router.test.ts",
+    "test": "node test/tree.test.ts && node test/router.test.ts && node test/node-adapter.test.ts",
+    "test:bun": "bun test/tree.test.ts && bun test/router.test.ts && bun test/node-adapter.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
